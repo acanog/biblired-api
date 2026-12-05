@@ -1,26 +1,49 @@
-from django.db.models import Count
-from rest_framework import viewsets
+from django.db.models import Count, ProtectedError
+from rest_framework import status, viewsets
+from rest_framework.exceptions import APIException
 
 from .models import Autor, Libro, Prestamo
 from .serializers import AutorSerializer, LibroSerializer, PrestamoSerializer
 
 
-class AutorViewSet(viewsets.ModelViewSet):
+class Conflicto(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "La operación entra en conflicto con otros registros."
+    default_code = "conflicto"
+
+
+class EliminacionProtegidaMixin:
+    """RN-07: si on_delete=PROTECT impide borrar, responde 409 con un mensaje claro (no 500)."""
+
+    mensaje_eliminacion_protegida = "No se puede eliminar porque tiene registros asociados."
+
+    def perform_destroy(self, instancia):
+        try:
+            instancia.delete()
+        except ProtectedError:
+            raise Conflicto(self.mensaje_eliminacion_protegida)
+
+
+class AutorViewSet(EliminacionProtegidaMixin, viewsets.ModelViewSet):
     # annotate + Count calcula total_libros en la misma consulta del listado.
     # order_by explícito: el ordering del modelo no se aplica a consultas con GROUP BY.
     queryset = Autor.objects.annotate(total_libros=Count("libros")).order_by("nombre")
     serializer_class = AutorSerializer
     search_fields = ["nombre", "nacionalidad"]
     ordering_fields = ["nombre", "creado_en"]
+    mensaje_eliminacion_protegida = "No se puede eliminar el autor porque tiene libros registrados."
 
 
-class LibroViewSet(viewsets.ModelViewSet):
+
+class LibroViewSet(EliminacionProtegidaMixin, viewsets.ModelViewSet):
     # select_related trae el autor en la misma consulta (evita el problema N+1).
     queryset = Libro.objects.select_related("autor")
     serializer_class = LibroSerializer
     filterset_fields = ["genero", "autor"]
     search_fields = ["titulo", "isbn"]
     ordering_fields = ["titulo", "anio_publicacion"]
+    mensaje_eliminacion_protegida = "No se puede eliminar el libro porque tiene préstamos registrados."
+
 
 
 class PrestamoViewSet(viewsets.ModelViewSet):
