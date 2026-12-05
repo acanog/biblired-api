@@ -1,5 +1,6 @@
 from django.db.models import Count, ProtectedError
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import APIException
 
 from .models import Autor, Libro, Prestamo
@@ -33,6 +34,14 @@ class AutorViewSet(EliminacionProtegidaMixin, viewsets.ModelViewSet):
     ordering_fields = ["nombre", "creado_en"]
     mensaje_eliminacion_protegida = "No se puede eliminar el autor porque tiene libros registrados."
 
+    @action(detail=True, methods=["get"])
+    def libros(self, request, pk=None):
+        """Libros de un autor: /api/autores/{id}/libros/"""
+        autor = self.get_object()
+        libros = autor.libros.select_related("autor")
+        pagina = self.paginate_queryset(libros)
+        serializer = LibroSerializer(pagina, many=True, context=self.get_serializer_context())
+        return self.get_paginated_response(serializer.data)
 
 
 class LibroViewSet(EliminacionProtegidaMixin, viewsets.ModelViewSet):
@@ -44,6 +53,13 @@ class LibroViewSet(EliminacionProtegidaMixin, viewsets.ModelViewSet):
     ordering_fields = ["titulo", "anio_publicacion"]
     mensaje_eliminacion_protegida = "No se puede eliminar el libro porque tiene préstamos registrados."
 
+    @action(detail=False, methods=["get"])
+    def disponibles(self, request):
+        """Solo libros con al menos un ejemplar disponible: /api/libros/disponibles/"""
+        libros = self.filter_queryset(self.get_queryset().exclude(ejemplares_disponibles=0))
+        pagina = self.paginate_queryset(libros)
+        serializer = self.get_serializer(pagina, many=True)
+        return self.get_paginated_response(serializer.data)
 
 
 class PrestamoViewSet(viewsets.ModelViewSet):
