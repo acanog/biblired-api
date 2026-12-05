@@ -1,7 +1,10 @@
-from django.db.models import Count, ProtectedError
+from django.db import transaction
+from django.db.models import Count, F, ProtectedError
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException
+from rest_framework.response import Response
 
 from .models import Autor, Libro, Prestamo
 from .serializers import AutorSerializer, LibroSerializer, PrestamoSerializer
@@ -71,3 +74,42 @@ class PrestamoViewSet(viewsets.ModelViewSet):
     filterset_fields = ["estado", "documento_usuario"]
     search_fields = ["nombre_usuario", "documento_usuario", "libro__titulo"]
     ordering_fields = ["fecha_prestamo", "fecha_devolucion_esperada"]
+
+    def perform_destroy(self, prestamo):
+        # Si se elimina un préstamo ACTIVO, su ejemplar vuelve al inventario.
+        with transaction.atomic():
+            activos_borrados, _ = Prestamo.objects.filter(
+                pk=prestamo.pk, estado=Prestamo.Estado.ACTIVO
+            ).delete()
+            if activos_borrados:
+                Libro.objects.filter(pk=prestamo.libro_id).update(
+                    ejemplares_disponibles=F("ejemplares_disponibles") + 1
+                )
+            else:
+                Prestamo.objects.filter(pk=prestamo.pk).delete()
+
+    @action(detail=True, methods=["post"])
+    def devolver(self, request, pk=None):
+        """Registra la devolución: /api/prestamos/{id}/devolver/ (RN-06 y RN-08)."""
+        prestamo = self.get_object()
+        with transaction.atomic():
+            # El filtro por ACTIVO impide devolver dos veces el mismo préstamo (RN-08),
+            # incluso si llegan dos peticiones al mismo tiempo.
+            devueltos = Prestamo.objects.filter(
+                pk=prestamo.pk, estado=Prestamo.Estado.ACTIVO
+            ).update(
+                estado=Prestamo.Estado.DEVUELTO,
+                fecha_devolucion_real=timezone.localdate(),
+            )
+            if devueltos:
+                Libro.objects.filter(pk=prestamo.libro_id).update(
+                    ejemplares_disponibles=F("ejemplares_disponibles") + 1
+                )
+        if not devueltos:
+            return Response(
+                {"detail": "Este préstamo ya fue devuelto; no se puede devolver de nuevo."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        prestamo.refresh_from_db()
+        return Response(self.get_serializer(prestamo).data)
+
