@@ -1,14 +1,19 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Autor, Libro, Prestamo
 from .validators import (
     validar_anio_publicacion,
+    validar_documento,
     validar_fecha_no_futura,
+    validar_fechas_prestamo,
     validar_isbn,
 )
+
+MAX_PRESTAMOS_ACTIVOS = 3
 
 
 def aplicar_validador(validador, valor):
@@ -141,3 +146,61 @@ class PrestamoSerializer(serializers.ModelSerializer):
         ]
         # Los cambia el sistema al registrar la devolución.
         read_only_fields = ["fecha_devolucion_real", "estado"]
+        # La regla del documento se valida una sola vez, en validate_documento_usuario.
+        extra_kwargs = {"documento_usuario": {"validators": []}}
+
+    def validate_documento_usuario(self, documento):
+        aplicar_validador(validar_documento, documento)
+        return documento
+
+    def validate_libro(self, libro):
+        # Al editar no se cambia el libro: descuadraría el inventario.
+        if self.instance is not None and libro.pk != self.instance.libro_id:
+            raise serializers.ValidationError(
+                "No se puede cambiar el libro de un préstamo; registre un préstamo nuevo."
+            )
+        return libro
+
+    def validate(self, datos):
+        prestamo = self.instance
+
+        # RN-08: un préstamo devuelto ya no se puede editar.
+        if prestamo is not None and prestamo.estado == Prestamo.Estado.DEVUELTO:
+            raise serializers.ValidationError("Un préstamo devuelto no se puede editar.")
+
+        # RN-04: al editar se combinan las fechas nuevas con las que ya tiene el préstamo.
+        fecha_prestamo = datos.get("fecha_prestamo") or (
+            prestamo.fecha_prestamo if prestamo else timezone.localdate()
+        )
+        fecha_esperada = datos.get("fecha_devolucion_esperada") or (
+            prestamo.fecha_devolucion_esperada if prestamo else None
+        )
+        if fecha_esperada is not None:
+            try:
+                validar_fechas_prestamo(fecha_prestamo, fecha_esperada)
+            except DjangoValidationError as error:
+                raise serializers.ValidationError(error.message_dict)
+
+        # RN-05: máximo 3 préstamos ACTIVOS por usuario (sin contar el que se edita).
+        documento = datos.get("documento_usuario") or prestamo.documento_usuario
+        activos = Prestamo.objects.filter(
+            Q(documento_usuario=documento) & Q(estado=Prestamo.Estado.ACTIVO)
+        )
+        if prestamo is not None:
+            activos = activos.exclude(pk=prestamo.pk)
+        if activos.count() >= MAX_PRESTAMOS_ACTIVOS:
+            raise serializers.ValidationError(
+                {
+                    "documento_usuario": (
+                        f"El usuario ya tiene {MAX_PRESTAMOS_ACTIVOS} préstamos activos; "
+                        "debe devolver uno antes de pedir otro."
+                    )
+                }
+            )
+
+        # RN-03: solo se presta si hay al menos un ejemplar disponible.
+        if prestamo is None and datos["libro"].ejemplares_disponibles < 1:
+            raise serializers.ValidationError({"libro": "El libro no tiene ejemplares disponibles."})
+
+        return datos
+
