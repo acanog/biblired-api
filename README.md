@@ -209,10 +209,75 @@ Cuando una regla se incumple, la API responde `400` (o `409` en RN-07) con un me
 
 ## Pruebas
 
-Las pruebas automatizadas se ejecutan con:
+Las pruebas automatizadas están en el paquete `catalogo/tests/` y usan `django.test.TestCase` y `rest_framework.test.APITestCase`. Se ejecutan contra la base de datos de prueba que Django crea automáticamente, así que no dependen de los datos de `db.sqlite3`.
+
+| Archivo | Qué prueba |
+|---|---|
+| `test_modelos.py` | `__str__`, valores por defecto, validadores, restricciones de la base de datos, `PROTECT` y panel de administración |
+| `test_serializadores.py` | Validaciones de campo (`validate_<campo>`) y de objeto (`validate`), campos de solo lectura y protección contra condiciones de carrera |
+| `test_api.py` | Endpoints, códigos HTTP, filtros, paginación, acciones personalizadas, estadísticas y reglas de negocio |
+
+Cada prueba sigue el patrón Arrange - Act - Assert, verifica un solo comportamiento, crea sus datos con `setUpTestData` y construye las URL con `reverse()`.
+
+### Ejecutar las pruebas
 
 ```bash
 python manage.py test catalogo
 ```
 
-El reporte de cobertura se agrega en la Parte 2 de la prueba.
+### Medir la cobertura
+
+```bash
+coverage run --source=catalogo manage.py test catalogo
+coverage report -m
+coverage html   # genera htmlcov/ para revisar línea por línea (no se sube al repositorio)
+```
+
+### Resultado
+
+98 pruebas: 0 fallos, 0 errores.
+
+```
+Name                                    Stmts   Miss  Cover   Missing
+---------------------------------------------------------------------
+catalogo\__init__.py                        0      0   100%
+catalogo\admin.py                          30      0   100%
+catalogo\apps.py                            5      0   100%
+catalogo\migrations\0001_initial.py         9      0   100%
+catalogo\migrations\__init__.py             0      0   100%
+catalogo\models.py                         62      0   100%
+catalogo\serializers.py                   105      2    98%   123, 125
+catalogo\tests\__init__.py                  0      0   100%
+catalogo\tests\test_api.py                289      0   100%
+catalogo\tests\test_modelos.py            142      0   100%
+catalogo\tests\test_serializadores.py     180      0   100%
+catalogo\urls.py                            9      0   100%
+catalogo\validators.py                     20      0   100%
+catalogo\views.py                          77      0   100%
+---------------------------------------------------------------------
+TOTAL                                     928      2    99%
+```
+
+### Casos de prueba obligatorios
+
+| ID | Prueba |
+|---|---|
+| CP-01 | `test_modelos`: `test_crear_libro_iguala_disponibles_a_totales` |
+| CP-02 | `test_modelos`: `test_str_devuelve_el_nombre_del_autor`, `test_str_devuelve_el_titulo_del_libro`, `test_str_muestra_libro_usuario_y_estado` |
+| CP-03 | `test_serializadores`: `test_isbn_con_12_digitos_no_es_valido`, `test_isbn_con_letras_no_es_valido` |
+| CP-04 | `test_serializadores`: `test_isbn_repetido_no_es_valido` |
+| CP-05 | `test_serializadores`: `test_anio_de_publicacion_futuro_no_es_valido`, `test_anio_de_publicacion_menor_a_1450_no_es_valido` |
+| CP-06 | `test_serializadores`: `test_devolucion_anterior_al_prestamo_no_es_valida`, `test_devolucion_a_mas_de_15_dias_no_es_valida` |
+| CP-07 | `test_api`: `test_crear_autor_responde_201`, `test_listar_autores_responde_200`, `test_consultar_autor_responde_200`, `test_actualizar_autor_responde_200`, `test_eliminar_autor_sin_libros_responde_204` |
+| CP-08 | `test_api`: `test_eliminar_autor_con_libros_responde_409_y_no_lo_borra` |
+| CP-09 | `test_api`: `test_crear_prestamo_valido_responde_201_y_descuenta_un_ejemplar` |
+| CP-10 | `test_api`: `test_prestamo_de_libro_sin_ejemplares_responde_400_y_no_se_crea` |
+| CP-11 | `test_api`: `test_cuarto_prestamo_activo_del_mismo_usuario_responde_400` |
+| CP-12 | `test_api`: `test_devolver_prestamo_activo_responde_200_y_repone_el_ejemplar` |
+| CP-13 | `test_api`: `test_devolver_prestamo_ya_devuelto_responde_400_sin_cambiar_ejemplares` |
+| CP-14 | `test_api`: `test_filtro_por_genero_y_busqueda_por_titulo` |
+| CP-15 | `test_api`: `test_disponibles_no_incluye_libros_sin_ejemplares` |
+| CP-16 | `test_api`: `test_estadisticas_coinciden_con_los_datos` |
+| CP-17 | `test_api`: `test_consultar_autor_inexistente_responde_404`, `test_consultar_libro_inexistente_responde_404`, `test_devolver_prestamo_inexistente_responde_404` |
+
+Además de los casos obligatorios hay casos límite: devolución exactamente a 15 días, año de publicación igual al actual, ISBN con dígitos de otro alfabeto, préstamos devueltos que no cuentan para el límite de 3, cambios de inventario hechos entre la validación y el guardado (condiciones de carrera) y verificación de que los listados no tienen consultas N+1.
