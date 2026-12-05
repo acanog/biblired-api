@@ -26,7 +26,12 @@ class LibroAdmin(admin.ModelAdmin):
     list_filter = ("genero",)
     search_fields = ("titulo", "isbn")
     list_select_related = ("autor",)
-    readonly_fields = ("ejemplares_disponibles",)
+
+    def get_readonly_fields(self, request, obj=None):
+        # Al editar un libro, el inventario solo cambia por la API, que aplica RN-02.
+        if obj is not None:
+            return ("ejemplares_totales", "ejemplares_disponibles")
+        return ("ejemplares_disponibles",)
 
 
 @admin.register(Prestamo)
@@ -43,4 +48,14 @@ class PrestamoAdmin(admin.ModelAdmin):
     list_filter = ("estado",)
     search_fields = ("nombre_usuario", "documento_usuario", "libro__titulo")
     list_select_related = ("libro",)
-    readonly_fields = ("estado", "fecha_devolucion_real")
+
+    # Los préstamos se registran y devuelven por la API, que aplica RN-03 a RN-08
+    # (descuento de ejemplares, límite por usuario, devolución). Aquí solo se consultan.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
