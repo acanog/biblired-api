@@ -204,3 +204,14 @@ class PrestamoSerializer(serializers.ModelSerializer):
 
         return datos
 
+    def create(self, datos):
+        # RN-06: el préstamo y el descuento del ejemplar ocurren juntos o no ocurre ninguno.
+        with transaction.atomic():
+            # F() resta en la base de datos, no en Python. El filtro > 0 garantiza que
+            # dos pedidos simultáneos no se lleven el mismo último ejemplar.
+            descontados = Libro.objects.filter(
+                pk=datos["libro"].pk, ejemplares_disponibles__gt=0
+            ).update(ejemplares_disponibles=F("ejemplares_disponibles") - 1)
+            if descontados == 0:
+                raise serializers.ValidationError({"libro": "El libro no tiene ejemplares disponibles."})
+            return super().create(datos)
