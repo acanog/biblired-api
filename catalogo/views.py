@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Count, F, ProtectedError
+from django.db.models import Count, F, ProtectedError, Q, Sum
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -113,3 +113,41 @@ class PrestamoViewSet(viewsets.ModelViewSet):
         prestamo.refresh_from_db()
         return Response(self.get_serializer(prestamo).data)
 
+
+class EstadisticasViewSet(viewsets.ViewSet):
+    """Resumen general de la biblioteca: /api/estadisticas/"""
+
+    def list(self, request):
+        hoy = timezone.localdate()
+        libros = Libro.objects.aggregate(
+            total_libros=Count("id"),
+            total_ejemplares=Sum("ejemplares_totales"),
+        )
+        prestamos = Prestamo.objects.aggregate(
+            prestamos_activos=Count("id", filter=Q(estado=Prestamo.Estado.ACTIVO)),
+            prestamos_vencidos=Count(
+                "id",
+                filter=Q(estado=Prestamo.Estado.ACTIVO, fecha_devolucion_esperada__lt=hoy),
+            ),
+        )
+        autores = (
+            Autor.objects.annotate(total_prestamos=Count("libros__prestamos"))
+            .filter(total_prestamos__gt=0)
+            .order_by("-total_prestamos", "nombre")[:3]
+        )
+        return Response(
+            {
+                "total_libros": libros["total_libros"],
+                "total_ejemplares": libros["total_ejemplares"] or 0,
+                "prestamos_activos": prestamos["prestamos_activos"],
+                "prestamos_vencidos": prestamos["prestamos_vencidos"],
+                "autores_mas_prestados": [
+                    {
+                        "id": autor.id,
+                        "nombre": autor.nombre,
+                        "total_prestamos": autor.total_prestamos,
+                    }
+                    for autor in autores
+                ],
+            }
+        )
