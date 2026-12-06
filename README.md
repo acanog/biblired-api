@@ -53,6 +53,8 @@ biblired-api/
 │   ├── urls.py        # rutas con DefaultRouter
 │   ├── validators.py  # reglas reutilizables por modelos y serializadores
 │   └── views.py       # ViewSets, acciones personalizadas y estadísticas
+├── docs/
+│   └── BiblioRed.postman_collection.json  # colección de Postman
 ├── manage.py
 └── requirements.txt
 ```
@@ -206,6 +208,26 @@ Cuando una regla se incumple, la API responde `400` (o `409` en RN-07) con un me
 - **Eliminar un préstamo:** si está ACTIVO, el ejemplar vuelve al inventario.
 - **Panel de administración:** los préstamos se pueden consultar, pero se crean y se devuelven por la API, para que siempre se cumplan RN-03 a RN-08. Por la misma razón, los ejemplares de un libro existente se modifican por la API.
 - **Estadísticas:** "autores con más préstamos" cuenta todos los préstamos (activos y devueltos) y muestra hasta 3 autores que tengan al menos uno.
+
+## Colección de Postman
+
+En `docs/BiblioRed.postman_collection.json` hay una colección lista para importar en Postman, con 51 peticiones y 92 verificaciones automáticas.
+
+1. Inicia el servidor con `python manage.py runserver`.
+2. En Postman: **Import** → selecciona el archivo `docs/BiblioRed.postman_collection.json`.
+3. Abre la colección **BiblioRed API** y pulsa **Run collection** para ejecutarla completa, o envía las peticiones una por una.
+
+| Carpeta | Qué prueba |
+|---|---|
+| 0. Inicio | Que el servidor responde; genera ISBN, documentos y fechas únicos para cada corrida |
+| 1. Autores | CRUD, búsqueda y fecha de nacimiento no futura |
+| 2. Libros | Creación, RN-01, año de publicación, filtros, búsqueda, orden, libros de un autor y 404 |
+| 3. Préstamos | RN-03 a RN-06 y RN-08: préstamo, límite de 3 activos, fechas, edición, PUT no permitido y devolución |
+| 4. Inventario y eliminación | RN-02 (ajuste de ejemplares) y RN-07 (409 al eliminar) |
+| 5. Estadísticas | Indicadores generales y top 3 de autores |
+| 6. Limpieza | Elimina todo lo que creó la corrida, en el orden que permiten las reglas |
+
+La variable de colección `base_url` vale `http://127.0.0.1:8000/api`; cámbiala si el servidor corre en otra dirección.
 
 ## Pruebas
 
