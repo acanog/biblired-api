@@ -1,0 +1,1837 @@
+{
+  "info": {
+    "_postman_id": "a853e52a-908c-5f80-94b1-af220b3bd54f",
+    "name": "BiblioRed API",
+    "description": "Colección de la API REST de BiblioRed (Django + DRF).\n\n1. Inicia el servidor: `python manage.py runserver`.\n2. Ejecuta la colección completa con *Run collection*: crea sus propios datos, prueba los endpoints y las reglas RN-01 a RN-08 con verificaciones automáticas y al final borra lo que creó.\n\nLa variable `base_url` apunta a http://127.0.0.1:8000/api.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Inicio",
+      "description": "Comprueba que el servidor responde y prepara los datos de la corrida.",
+      "item": [
+        {
+          "name": "0.1 Raíz de la API",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/",
+            "description": "Lista los recursos de la API. Su script previo genera ISBN, documentos y fechas únicos para esta corrida."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Datos únicos para esta corrida: así la colección se puede ejecutar varias veces.",
+                  "const hoy = new Date();",
+                  "function fecha(dias) {",
+                  "  const d = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + dias);",
+                  "  return d.getFullYear() + \"-\" + String(d.getMonth() + 1).padStart(2, \"0\") + \"-\" + String(d.getDate()).padStart(2, \"0\");",
+                  "}",
+                  "const sufijo = String(Date.now()).slice(-9);",
+                  "pm.collectionVariables.set(\"isbn_libro\", \"9780\" + sufijo);",
+                  "pm.collectionVariables.set(\"isbn_unico\", \"9781\" + sufijo);",
+                  "pm.collectionVariables.set(\"documento\", \"10\" + sufijo.slice(-8));",
+                  "pm.collectionVariables.set(\"documento_limite\", \"20\" + sufijo.slice(-8));",
+                  "pm.collectionVariables.set(\"hoy\", fecha(0));",
+                  "pm.collectionVariables.set(\"fecha_devolucion\", fecha(7));",
+                  "pm.collectionVariables.set(\"fecha_10_dias\", fecha(10));",
+                  "pm.collectionVariables.set(\"fecha_16_dias\", fecha(16));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Lista autores, libros, préstamos y estadísticas\", () => {",
+                  "  pm.expect(datos).to.have.all.keys(\"autores\", \"libros\", \"prestamos\", \"estadisticas\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Autores",
+      "description": "CRUD de autores, búsqueda y validación de la fecha de nacimiento.",
+      "item": [
+        {
+          "name": "1.1 Crear autor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/",
+            "description": "CP-07: crear un autor responde 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Gabriel García Márquez\",\n  \"nacionalidad\": \"Colombiana\",\n  \"fecha_nacimiento\": \"1927-03-06\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Empieza con 0 libros\", () => pm.expect(datos.total_libros).to.eql(0));",
+                  "pm.collectionVariables.set(\"autor_id\", datos.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 Listar autores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/",
+            "description": "CP-07: listado paginado de a 10."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Respuesta paginada\", () => pm.expect(datos).to.include.all.keys(\"count\", \"next\", \"previous\", \"results\"));",
+                  "pm.test(\"Máximo 10 por página\", () => pm.expect(datos.results.length).to.be.at.most(10));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 Consultar autor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/{{autor_id}}/",
+            "description": "CP-07: detalle de un autor."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Es el autor creado\", () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"autor_id\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 Actualizar autor (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/{{autor_id}}/",
+            "description": "CP-07: actualización parcial.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nacionalidad\": \"Colombiano\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Guardó la nacionalidad\", () => pm.expect(pm.response.json().nacionalidad).to.eql(\"Colombiano\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.5 Buscar autores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/?search=García Márquez",
+            "description": "Búsqueda por nombre o nacionalidad."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const nombres = pm.response.json().results.map(a => a.nombre);",
+                  "pm.test(\"Encuentra al autor\", () => pm.expect(nombres).to.include(\"Gabriel García Márquez\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.6 Fecha de nacimiento futura",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/",
+            "description": "La fecha de nacimiento no puede ser futura.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Autor del futuro\",\n  \"fecha_nacimiento\": \"2999-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en fecha_nacimiento\", () => pm.expect(pm.response.json()).to.have.property(\"fecha_nacimiento\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Libros",
+      "description": "Creación, RN-01, filtros, búsqueda, orden y acciones de libros.",
+      "item": [
+        {
+          "name": "2.1 Crear libro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/",
+            "description": "CP-01: los disponibles toman el valor de los totales.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Cien años de soledad\",\n  \"isbn\": \"{{isbn_libro}}\",\n  \"autor\": \"{{autor_id}}\",\n  \"genero\": \"NOVELA\",\n  \"anio_publicacion\": 1967,\n  \"ejemplares_totales\": 6\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Disponibles = totales\", () => pm.expect(datos.ejemplares_disponibles).to.eql(datos.ejemplares_totales));",
+                  "pm.test(\"Muestra el nombre del autor\", () => pm.expect(datos.autor_nombre).to.eql(\"Gabriel García Márquez\"));",
+                  "pm.collectionVariables.set(\"libro_id\", datos.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 Crear libro con un solo ejemplar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/",
+            "description": "Se usa luego para probar RN-03.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Relato de un náufrago\",\n  \"isbn\": \"{{isbn_unico}}\",\n  \"autor\": \"{{autor_id}}\",\n  \"genero\": \"ENSAYO\",\n  \"anio_publicacion\": 1970,\n  \"ejemplares_totales\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "pm.collectionVariables.set(\"libro_unico_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.3 RN-01 ISBN repetido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/",
+            "description": "CP-04: el ISBN no puede repetirse.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Copia\",\n  \"isbn\": \"{{isbn_libro}}\",\n  \"autor\": \"{{autor_id}}\",\n  \"genero\": \"NOVELA\",\n  \"anio_publicacion\": 1967,\n  \"ejemplares_totales\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"Mensaje de ISBN repetido\", () => pm.expect(pm.response.json().isbn[0]).to.eql(\"Ya existe un libro con este ISBN.\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4 RN-01 ISBN con 12 dígitos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/",
+            "description": "CP-03: el ISBN debe tener 13 dígitos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"ISBN corto\",\n  \"isbn\": \"978030747472\",\n  \"autor\": \"{{autor_id}}\",\n  \"genero\": \"NOVELA\",\n  \"anio_publicacion\": 1967,\n  \"ejemplares_totales\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en isbn\", () => pm.expect(pm.response.json()).to.have.property(\"isbn\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 Año de publicación futuro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/",
+            "description": "CP-05: el año va de 1450 al actual.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Libro del futuro\",\n  \"isbn\": \"9789999999999\",\n  \"autor\": \"{{autor_id}}\",\n  \"genero\": \"NOVELA\",\n  \"anio_publicacion\": 2999,\n  \"ejemplares_totales\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en anio_publicacion\", () => pm.expect(pm.response.json()).to.have.property(\"anio_publicacion\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.6 Listar libros",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/",
+            "description": "Listado paginado de a 10."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Máximo 10 por página\", () => pm.expect(pm.response.json().results.length).to.be.at.most(10));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.7 Filtrar por género y buscar por título",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/?genero=NOVELA&search=Cien",
+            "description": "CP-14: filtro por género y búsqueda por título."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const libros = pm.response.json().results;",
+                  "pm.test(\"Hay resultados\", () => pm.expect(libros.length).to.be.above(0));",
+                  "pm.test(\"Todos son novelas y contienen 'Cien'\", () => {",
+                  "  libros.forEach(l => {",
+                  "    pm.expect(l.genero).to.eql(\"NOVELA\");",
+                  "    pm.expect(l.titulo.toLowerCase()).to.include(\"cien\");",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.8 Ordenar por año descendente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/?ordering=-anio_publicacion",
+            "description": "Orden por año de publicación."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const anios = pm.response.json().results.map(l => l.anio_publicacion);",
+                  "pm.test(\"Años en orden descendente\", () => pm.expect(anios).to.eql([...anios].sort((a, b) => b - a)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.9 Libros de un autor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/{{autor_id}}/libros/",
+            "description": "Acción personalizada /autores/{id}/libros/."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const libros = pm.response.json().results;",
+                  "pm.test(\"Tiene los 2 libros creados\", () => pm.expect(libros.length).to.eql(2));",
+                  "pm.test(\"Todos son del autor\", () => libros.forEach(l => pm.expect(l.autor).to.eql(Number(pm.collectionVariables.get(\"autor_id\")))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.10 Libro inexistente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/999999/",
+            "description": "CP-17: un recurso inexistente responde 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Préstamos",
+      "description": "RN-03 a RN-06 y RN-08: préstamos, límites, edición y devolución.",
+      "item": [
+        {
+          "name": "3.1 Crear préstamo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "CP-09: préstamo válido.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_id}}\",\n  \"nombre_usuario\": \"Ana Pérez\",\n  \"documento_usuario\": \"{{documento}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Queda ACTIVO\", () => pm.expect(datos.estado).to.eql(\"ACTIVO\"));",
+                  "pm.test(\"La fecha del préstamo es hoy\", () => pm.expect(datos.fecha_prestamo).to.eql(pm.collectionVariables.get(\"hoy\")));",
+                  "pm.collectionVariables.set(\"prestamo_id\", datos.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 RN-06 Verificar descuento del ejemplar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_id}}/",
+            "description": "El libro pasó de 6 a 5 disponibles."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Quedan 5 disponibles\", () => pm.expect(pm.response.json().ejemplares_disponibles).to.eql(5));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 Prestar el único ejemplar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "Deja el libro de un ejemplar sin disponibles.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_unico_id}}\",\n  \"nombre_usuario\": \"Ana Pérez\",\n  \"documento_usuario\": \"{{documento}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "pm.collectionVariables.set(\"prestamo_unico_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.4 RN-03 Libro sin ejemplares",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "CP-10: no se presta un libro sin ejemplares.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_unico_id}}\",\n  \"nombre_usuario\": \"Ana Pérez\",\n  \"documento_usuario\": \"{{documento}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en libro\", () => pm.expect(pm.response.json()).to.have.property(\"libro\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.5 Libros disponibles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/disponibles/?search={{isbn_unico}}",
+            "description": "CP-15: el libro sin ejemplares no aparece en /libros/disponibles/."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"El libro agotado no aparece\", () => pm.expect(pm.response.json().count).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.6 RN-04 Devolución a 16 días",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "La devolución esperada es de máximo 15 días.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_id}}\",\n  \"nombre_usuario\": \"Luis Gómez\",\n  \"documento_usuario\": \"{{documento_limite}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_16_dias}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en fecha_devolucion_esperada\", () => pm.expect(pm.response.json()).to.have.property(\"fecha_devolucion_esperada\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.7 RN-05 Préstamo activo 1 de 3",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "Préstamos del mismo usuario hasta llegar al límite.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_id}}\",\n  \"nombre_usuario\": \"Luis Gómez\",\n  \"documento_usuario\": \"{{documento_limite}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "pm.collectionVariables.set(\"prestamo_limite_1\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.8 RN-05 Préstamo activo 2 de 3",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "Préstamos del mismo usuario hasta llegar al límite.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_id}}\",\n  \"nombre_usuario\": \"Luis Gómez\",\n  \"documento_usuario\": \"{{documento_limite}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "pm.collectionVariables.set(\"prestamo_limite_2\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.9 RN-05 Préstamo activo 3 de 3",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "Préstamos del mismo usuario hasta llegar al límite.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_id}}\",\n  \"nombre_usuario\": \"Luis Gómez\",\n  \"documento_usuario\": \"{{documento_limite}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "pm.collectionVariables.set(\"prestamo_limite_3\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.10 RN-05 Cuarto préstamo activo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/",
+            "description": "CP-11: máximo 3 préstamos activos por usuario.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_id}}\",\n  \"nombre_usuario\": \"Luis Gómez\",\n  \"documento_usuario\": \"{{documento_limite}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en documento_usuario\", () => pm.expect(pm.response.json()).to.have.property(\"documento_usuario\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.11 Filtrar por estado y documento",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/?estado=ACTIVO&documento_usuario={{documento_limite}}",
+            "description": "Filtros de préstamos."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"El usuario tiene 3 préstamos activos\", () => pm.expect(datos.count).to.eql(3));",
+                  "pm.test(\"Todos están ACTIVOS\", () => datos.results.forEach(p => pm.expect(p.estado).to.eql(\"ACTIVO\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.12 Editar fecha de un préstamo activo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_id}}/",
+            "description": "Se puede editar un préstamo ACTIVO.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fecha_devolucion_esperada\": \"{{fecha_10_dias}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Guardó la nueva fecha\", () => pm.expect(pm.response.json().fecha_devolucion_esperada).to.eql(pm.collectionVariables.get(\"fecha_10_dias\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.13 Cambiar el libro de un préstamo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_id}}/",
+            "description": "El libro de un préstamo no se cambia.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_unico_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en libro\", () => pm.expect(pm.response.json()).to.have.property(\"libro\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.14 Reemplazar préstamo con PUT",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_id}}/",
+            "description": "Los préstamos no aceptan PUT.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"libro\": \"{{libro_id}}\",\n  \"nombre_usuario\": \"Ana Pérez\",\n  \"documento_usuario\": \"{{documento}}\",\n  \"fecha_devolucion_esperada\": \"{{fecha_devolucion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 405 Method Not Allowed\", () => pm.response.to.have.status(405));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.15 Devolver préstamo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_id}}/devolver/",
+            "description": "CP-12: registra la devolución."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Queda DEVUELTO\", () => pm.expect(datos.estado).to.eql(\"DEVUELTO\"));",
+                  "pm.test(\"La devolución real es hoy\", () => pm.expect(datos.fecha_devolucion_real).to.eql(pm.collectionVariables.get(\"hoy\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.16 RN-06 Verificar ejemplar repuesto",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_id}}/",
+            "description": "6 totales - 1 - 3 préstamos + 1 devolución = 3 disponibles."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Quedan 3 disponibles\", () => pm.expect(pm.response.json().ejemplares_disponibles).to.eql(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.17 RN-08 Devolver dos veces",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_id}}/devolver/",
+            "description": "CP-13: no se devuelve dos veces."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"Explica el motivo\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.18 RN-08 Editar un préstamo devuelto",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_id}}/",
+            "description": "Un préstamo devuelto no se edita.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre_usuario\": \"Otra persona\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.19 Devolver préstamo inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/999999/devolver/",
+            "description": "CP-17: 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Inventario y eliminación",
+      "description": "RN-02 y RN-07.",
+      "item": [
+        {
+          "name": "4.1 RN-02 Reducir totales bajo los prestados",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_id}}/",
+            "description": "Hay 3 ejemplares prestados: no se puede bajar el total a 2.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ejemplares_totales\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "",
+                  "pm.test(\"El error está en ejemplares_totales\", () => pm.expect(pm.response.json()).to.have.property(\"ejemplares_totales\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 RN-02 Aumentar totales",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_id}}/",
+            "description": "Al subir el total, los disponibles suben igual.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ejemplares_totales\": 8\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"8 totales y 5 disponibles\", () => {",
+                  "  pm.expect(datos.ejemplares_totales).to.eql(8);",
+                  "  pm.expect(datos.ejemplares_disponibles).to.eql(5);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.3 RN-07 Eliminar autor con libros",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/{{autor_id}}/",
+            "description": "CP-08: responde 409, no 500."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409 Conflict\", () => pm.response.to.have.status(409));",
+                  "",
+                  "pm.test(\"Explica el motivo\", () => pm.expect(pm.response.json().detail).to.include(\"libros\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.4 RN-07 Eliminar libro con préstamos",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_id}}/",
+            "description": "Responde 409, no 500."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409 Conflict\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Estadísticas",
+      "description": "Resumen general con aggregate y annotate.",
+      "item": [
+        {
+          "name": "5.1 Estadísticas generales",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/estadisticas/",
+            "description": "CP-16: totales, préstamos activos y vencidos, top 3 de autores."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Tiene todos los indicadores\", () => pm.expect(datos).to.include.all.keys(",
+                  "  \"total_libros\", \"total_ejemplares\", \"prestamos_activos\", \"prestamos_vencidos\", \"autores_mas_prestados\"));",
+                  "pm.test(\"Cuenta los libros y préstamos creados\", () => {",
+                  "  pm.expect(datos.total_libros).to.be.at.least(2);",
+                  "  pm.expect(datos.prestamos_activos).to.be.at.least(4);",
+                  "});",
+                  "pm.test(\"Máximo 3 autores en el ranking\", () => pm.expect(datos.autores_mas_prestados.length).to.be.at.most(3));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Limpieza",
+      "description": "Elimina todo lo creado en esta corrida, en el orden que permiten las reglas.",
+      "item": [
+        {
+          "name": "6.1 Eliminar préstamo devuelto",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_id}}/",
+            "description": "Borra los datos de esta corrida."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.2 Eliminar préstamo activo 1",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_limite_1}}/",
+            "description": "Al eliminar un préstamo ACTIVO, el ejemplar vuelve al inventario."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.3 Eliminar préstamo activo 2",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_limite_2}}/",
+            "description": "Al eliminar un préstamo ACTIVO, el ejemplar vuelve al inventario."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.4 Eliminar préstamo activo 3",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_limite_3}}/",
+            "description": "Al eliminar un préstamo ACTIVO, el ejemplar vuelve al inventario."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.5 Eliminar préstamo del ejemplar único",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/prestamos/{{prestamo_unico_id}}/",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.6 Verificar inventario repuesto",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_id}}/",
+            "description": "Volvieron todos los ejemplares."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200 OK\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const datos = pm.response.json();",
+                  "pm.test(\"Disponibles = totales\", () => pm.expect(datos.ejemplares_disponibles).to.eql(datos.ejemplares_totales));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.7 Eliminar libro",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_id}}/",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.8 Eliminar libro de un ejemplar",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/libros/{{libro_unico_id}}/",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.9 Eliminar autor sin libros",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/{{autor_id}}/",
+            "description": "CP-07: eliminar responde 204."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.10 Confirmar que el autor ya no existe",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/autores/{{autor_id}}/",
+            "description": "CP-17: 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000/api",
+      "type": "string"
+    },
+    {
+      "key": "autor_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "libro_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "libro_unico_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "prestamo_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "prestamo_unico_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "prestamo_limite_1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "prestamo_limite_2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "prestamo_limite_3",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "isbn_libro",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "isbn_unico",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "documento",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "documento_limite",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "hoy",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fecha_devolucion",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fecha_10_dias",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fecha_16_dias",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
